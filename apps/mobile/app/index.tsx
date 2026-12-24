@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 // @ts-ignore React Native's generated declarations aren't resolved by the current moduleResolution.
 import {
   View,
@@ -9,6 +9,8 @@ import {
   StyleSheet,
   SafeAreaView,
   Alert,
+  Image,
+  useWindowDimensions,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
@@ -28,6 +30,53 @@ type Product = {
   capColor: string;
   description: string;
 };
+
+export type MarketingFlyer = {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  ctaText: string;
+  targetCategory: string;
+  bgColor: string;
+  accentColor: string;
+  imageUrl?: string;
+  isActive: boolean;
+  startsAt?: string;
+  expiresAt?: string; // ISO timestamp: flyer auto-disappears after this date/time
+};
+
+// Optional: Point to your services/api URL (e.g., "http://192.168.1")
+const API_FLYERS_URL = "http://localhost:4000/api/promotional-slides";
+
+// Default flyers (used when offline or before admin adds custom flyers)
+const DEFAULT_FLYERS: MarketingFlyer[] = [
+  {
+    id: "flyer-1",
+    eyebrow: "LIMITED FLASH OFFER",
+    title: "New Season Scents",
+    subtitle: "Luxury Eau de Parfum from Le 160",
+    ctaText: "Shop Now →",
+    targetCategory: "All",
+    bgColor: "#F6DFD2",
+    accentColor: "#D95B26",
+    isActive: true,
+    // Expires 3 days from app load as a live demo
+    expiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000 + 5 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: "flyer-2",
+    eyebrow: "FREETOWN GIFT WEEK",
+    title: "20% Off Discovery Sets",
+    subtitle: "Free gift wrapping & same-day delivery",
+    ctaText: "Claim Offer →",
+    targetCategory: "Gift Sets",
+    bgColor: "#EFE3EC",
+    accentColor: "#9B4D78",
+    isActive: true,
+    expiresAt: new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString(),
+  },
+];
 
 const PRODUCTS: Product[] = [
   {
@@ -135,36 +184,11 @@ const PRODUCTS: Product[] = [
 ];
 
 const QUICK_ACTIONS = [
-  {
-    id: "flash",
-    label: "Flash\nDeals",
-    icon: "zap" as const,
-    targetCat: "All",
-  },
-  {
-    id: "samples",
-    label: "Free\nSamples",
-    icon: "gift" as const,
-    targetCat: "Gift Sets",
-  },
-  {
-    id: "coupons",
-    label: "Bundle\nOffers",
-    icon: "tag" as const,
-    targetCat: "Gift Sets",
-  },
-  {
-    id: "top",
-    label: "Top\nScents",
-    icon: "award" as const,
-    targetCat: "Oud & Woody",
-  },
-  {
-    id: "cats",
-    label: "All\nNotes",
-    icon: "grid" as const,
-    targetCat: "OPEN_CATEGORIES",
-  },
+  { id: "flash", label: "Flash\nDeals", icon: "zap" as const, targetCat: "All" },
+  { id: "samples", label: "Free\nSamples", icon: "gift" as const, targetCat: "Gift Sets" },
+  { id: "coupons", label: "Bundle\nOffers", icon: "tag" as const, targetCat: "Gift Sets" },
+  { id: "top", label: "Top\nScents", icon: "award" as const, targetCat: "Oud & Woody" },
+  { id: "cats", label: "All\nNotes", icon: "grid" as const, targetCat: "OPEN_CATEGORIES" },
 ];
 
 const CATEGORY_TILES = [
@@ -176,14 +200,7 @@ const CATEGORY_TILES = [
   { name: "All", bg: "#EFE8E4", bottle: "#D95B26", cap: "#1F1917" },
 ];
 
-const FILTER_PILLS = [
-  "All",
-  "Oud & Woody",
-  "Floral",
-  "Fresh",
-  "Gift Sets",
-  "Body Mist",
-];
+const FILTER_PILLS = ["All", "Oud & Woody", "Floral", "Fresh", "Gift Sets", "Body Mist"];
 const BOTTLE_SIZES = [
   { label: "30ml", multiplier: 0.7 },
   { label: "50ml", multiplier: 1 },
@@ -191,6 +208,19 @@ const BOTTLE_SIZES = [
 ];
 
 const money = (n: number) => `Le ${Math.round(n).toLocaleString("en-US")}`;
+
+function formatRemainingTime(expiresAt?: string, nowMs = Date.now()): string | null {
+  if (!expiresAt) return null;
+  const diff = new Date(expiresAt).getTime() - nowMs;
+  if (diff <= 0) return null;
+  const totalHours = Math.floor(diff / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+  if (days > 0) return `Ends in ${days}d ${hours}h`;
+  if (hours > 0) return `Ends in ${hours}h ${mins}m`;
+  return `Ends in ${Math.max(1, mins)}m`;
+}
 
 function PerfumeBottleArt({
   bottleColor,
@@ -214,13 +244,7 @@ function PerfumeBottleArt({
           backgroundColor: capColor,
         }}
       />
-      <View
-        style={{
-          width: 14,
-          height: 6,
-          backgroundColor: "#D4AF37",
-        }}
-      />
+      <View style={{ width: 14, height: 6, backgroundColor: "#D4AF37" }} />
       <View
         style={{
           width: 62,
@@ -257,26 +281,13 @@ function PerfumeBottleArt({
             alignItems: "center",
           }}
         >
-          <Text
-            style={{
-              fontSize: 7,
-              fontWeight: "900",
-              letterSpacing: 1.4,
-              color: "#1F1917",
-            }}
-          >
+          <Text style={{ fontSize: 7, fontWeight: "900", letterSpacing: 1.4, color: "#1F1917" }}>
             CTC
           </Text>
           {label ? (
             <Text
               numberOfLines={1}
-              style={{
-                fontSize: 5,
-                fontWeight: "700",
-                color: "#7D726D",
-                marginTop: 1,
-                maxWidth: 40,
-              }}
+              style={{ fontSize: 5, fontWeight: "700", color: "#7D726D", marginTop: 1, maxWidth: 40 }}
             >
               {label.toUpperCase()}
             </Text>
@@ -288,927 +299,408 @@ function PerfumeBottleArt({
 }
 
 export default function HomeScreen() {
+  // Responsive screen breakpoints: Watch (<300), Phone (300-599), Tablet/iPad (600-1023), Desktop (1024+)
+  const { width } = useWindowDimensions();
+  const isWatch = width < 300;
+  const isTablet = width >= 600 && width < 1024;
+  const isDesktop = width >= 1024;
+
+  const numProductCols = isWatch ? 1 : isDesktop ? 4 : isTablet ? 3 : 2;
+  const numCatCols = isWatch ? 2 : isTablet || isDesktop ? 4 : 3;
+  const contentMaxWidth = isDesktop ? 1120 : isTablet ? 860 : undefined;
+  const horizontalPad = isWatch ? 10 : isTablet || isDesktop ? 24 : 18;
+  const cardWidthPercent =
+    numProductCols === 1
+      ? "100%"
+      : numProductCols === 2
+        ? "48%"
+        : numProductCols === 3
+          ? "31.8%"
+          : "23.5%";
+
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [cart, setCart] = useState<Record<string, number>>({ p1: 1 });
-  const [wishlist, setWishlist] = useState<Record<string, boolean>>({
-    p2: true,
-  });
-  const [tab, setTab] = useState<
-    "Home" | "Categories" | "Cart" | "Wishlist" | "Account"
-  >("Home");
+  const [wishlist, setWishlist] = useState<Record<string, boolean>>({ p2: true });
+  const [tab, setTab] = useState<"Home" | "Categories" | "Cart" | "Wishlist" | "Account">("Home");
 
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [selectedSize, setSelectedSize] = useState("50ml");
-  const [detailQty, setDetailQty] = useState(1);
+  // Scheduled Marketing Flyers state + live countdown clock
+  const [flyers, setFlyers] = useState<MarketingFlyer[]>(DEFAULT_FLYERS);
+  const [activeFlyerIndex, setActiveFlyerIndex] = useState(0);
+  const [now, setNow] = useState(Date.now());
 
-  const count = Object.values(cart).reduce((a, b) => a + b, 0);
-  const cartItems = PRODUCTS.filter((product) => (cart[product.id] || 0) > 0);
-  const subtotal = cartItems.reduce(
-    (sum, product) => sum + product.price * cart[product.id],
-    0,
-  );
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-  const visible = useMemo(
-    () =>
-      PRODUCTS.filter(
-        (p) =>
-          (category === "All" || p.category === category) &&
-          (tab !== "Wishlist" || wishlist[p.id]) &&
-          `${p.name} ${p.subtitle} ${p.category} ${p.notes}`
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-      ),
-    [category, query, tab, wishlist],
-  );
+  useEffect(() => {
+    let cancelled = false;
 
-  const add = (id: string, qty = 1) =>
-    setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + qty }));
-
-  const changeQuantity = (id: string, amount: number) =>
-    setCart((prev) => {
-      const quantity = (prev[id] || 0) + amount;
-      if (quantity <= 0) {
-        const next = { ...prev };
-        delete next[id];
-        return next;
+    const loadFlyers = async () => {
+      try {
+        const response = await fetch(API_FLYERS_URL);
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!cancelled && Array.isArray(data) && data.length > 0) {
+          setFlyers(data);
+          setActiveFlyerIndex(0);
+        }
+      } catch {
+        // Keep the built-in flyers when the API is unavailable.
       }
-      return { ...prev, [id]: quantity };
+    };
+
+    loadFlyers();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const activeFlyers = useMemo(() => {
+    return flyers.filter((flyer) => {
+      if (!flyer.isActive) return false;
+      if (flyer.startsAt && new Date(flyer.startsAt).getTime() > now) return false;
+      if (flyer.expiresAt && new Date(flyer.expiresAt).getTime() <= now) return false;
+      return true;
     });
+  }, [flyers, now]);
 
-  const toggleWishlist = (id: string) =>
-    setWishlist((prev) => ({ ...prev, [id]: !prev[id] }));
+  useEffect(() => {
+    if (activeFlyers.length === 0) {
+      setActiveFlyerIndex(0);
+    } else if (activeFlyerIndex >= activeFlyers.length) {
+      setActiveFlyerIndex(0);
+    }
+  }, [activeFlyers.length, activeFlyerIndex]);
 
-  const openProduct = (product: Product) => {
-    setSelectedProduct(product);
-    setSelectedSize("50ml");
-    setDetailQty(1);
+  const filteredProducts = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return PRODUCTS.filter((product) => {
+      const matchesCategory = category === "All" || product.category === category;
+      const matchesQuery =
+        !normalizedQuery ||
+        product.name.toLowerCase().includes(normalizedQuery) ||
+        product.subtitle.toLowerCase().includes(normalizedQuery) ||
+        product.notes.toLowerCase().includes(normalizedQuery);
+      return matchesCategory && matchesQuery;
+    });
+  }, [category, query]);
+
+  const cartCount = Object.values(cart).reduce((total, quantity) => total + quantity, 0);
+  const activeFlyer = activeFlyers[activeFlyerIndex];
+
+  const toggleWishlist = (productId: string) => {
+    setWishlist((current) => ({ ...current, [productId]: !current[productId] }));
   };
 
-  if (selectedProduct) {
-    const sizeObj =
-      BOTTLE_SIZES.find((sz) => sz.label === selectedSize) || BOTTLE_SIZES[1];
-    const activePrice = selectedProduct.price * sizeObj.multiplier;
-    const activeOldPrice = selectedProduct.oldPrice
-      ? selectedProduct.oldPrice * sizeObj.multiplier
-      : undefined;
+  const addToCart = (productId: string) => {
+    setCart((current) => ({ ...current, [productId]: (current[productId] ?? 0) + 1 }));
+  };
 
-    return (
-      <View style={s.safe}>
-        <View
-          style={[s.detailHero, { backgroundColor: selectedProduct.accentBg }]}
-        >
-          <View style={s.heroGlowCircle} />
-          <PerfumeBottleArt
-            bottleColor={selectedProduct.bottleColor}
-            capColor={selectedProduct.capColor}
-            label={selectedProduct.name}
-            scale={1.85}
-          />
-          <View style={s.detailTopBar}>
-            <Pressable
-              style={s.roundGlassBtn}
-              onPress={() => setSelectedProduct(null)}
-            >
-              <Feather name="chevron-left" size={22} color="#1F1917" />
-            </Pressable>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Pressable
-                style={s.roundGlassBtn}
-                onPress={() => toggleWishlist(selectedProduct.id)}
-              >
-                <Feather
-                  name="heart"
-                  size={19}
-                  color={wishlist[selectedProduct.id] ? "#D95B26" : "#1F1917"}
-                />
-              </Pressable>
-              <Pressable
-                style={s.roundGlassBtn}
-                onPress={() =>
-                  Alert.alert(
-                    "Shared",
-                    `${selectedProduct.name} is ready to share.`,
-                  )
-                }
-              >
-                <Feather name="share-2" size={18} color="#1F1917" />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-
-        <ScrollView
-          style={s.detailBody}
-          contentContainerStyle={{ paddingBottom: 110 }}
-        >
-          <View style={s.detailHeadingRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.detailCategory}>{selectedProduct.category}</Text>
-              <Text style={s.detailName}>{selectedProduct.name}</Text>
-              <Text style={s.detailSubtitle}>{selectedProduct.subtitle}</Text>
-            </View>
-            {selectedProduct.discount ? (
-              <View style={s.detailDiscount}>
-                <Text style={s.detailDiscountText}>
-                  {selectedProduct.discount}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={s.ratingRow}>
-            <Feather name="star" size={15} color="#D89A5B" />
-            <Text style={s.ratingText}>{selectedProduct.rating}</Text>
-            <Text style={s.reviewText}>
-              ({selectedProduct.reviews} reviews)
-            </Text>
-          </View>
-
-          <Text style={s.detailDescription}>{selectedProduct.description}</Text>
-          <Text style={s.notesLabel}>Top notes</Text>
-          <View style={s.notesPill}>
-            <Text style={s.notesText}>{selectedProduct.notes}</Text>
-          </View>
-
-          <Text style={s.notesLabel}>Size</Text>
-          <View style={s.sizeRow}>
-            {BOTTLE_SIZES.map((size) => (
-              <Pressable
-                key={size.label}
-                style={[
-                  s.sizePill,
-                  selectedSize === size.label && s.sizePillActive,
-                ]}
-                onPress={() => setSelectedSize(size.label)}
-              >
-                <Text
-                  style={[
-                    s.sizeText,
-                    selectedSize === size.label && s.sizeTextActive,
-                  ]}
-                >
-                  {size.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-
-        <View style={s.detailFooter}>
-          <View>
-            <Text style={s.price}>{money(activePrice)}</Text>
-            {activeOldPrice ? (
-              <Text style={s.oldPrice}>{money(activeOldPrice)}</Text>
-            ) : null}
-          </View>
-          <View style={s.qtyRow}>
-            <Pressable
-              style={s.qtyBtn}
-              onPress={() => setDetailQty((q) => Math.max(1, q - 1))}
-            >
-              <Feather name="minus" size={16} color="#1F1917" />
-            </Pressable>
-            <Text style={s.qtyText}>{detailQty}</Text>
-            <Pressable
-              style={s.qtyBtn}
-              onPress={() => setDetailQty((q) => q + 1)}
-            >
-              <Feather name="plus" size={16} color="#1F1917" />
-            </Pressable>
-          </View>
-          <Pressable
-            style={s.addButton}
-            onPress={() => {
-              add(selectedProduct.id, detailQty);
-              setSelectedProduct(null);
-            }}
-          >
-            <Text style={s.addButtonText}>Add to cart</Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
-
-  const setActiveCategory = (nextCategory: string) => {
-    setCategory(nextCategory);
+  const openCategory = (targetCategory: string) => {
+    if (targetCategory === "OPEN_CATEGORIES") {
+      setTab("Categories");
+      return;
+    }
+    setCategory(targetCategory);
     setTab("Home");
   };
 
-  return (
-    <View style={s.safe}>
-      <View style={s.header}>
-        <View>
-          <Text style={s.brandEyebrow}>Cute Things</Text>
-          <Text style={s.headerTitle}>{tab === "Home" ? "Discover" : tab}</Text>
-        </View>
-        <Pressable style={s.cartHeaderBtn} onPress={() => setTab("Cart")}>
-          <Feather name="shopping-bag" size={21} color="#1F1917" />
-          {count > 0 ? (
-            <View style={s.cartBadge}>
-              <Text style={s.cartBadgeText}>{count}</Text>
-            </View>
-          ) : null}
-        </Pressable>
-      </View>
-
-      <View style={s.searchRow}>
-        <Feather name="search" size={18} color="#9A8F89" />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search perfumes, notes, collections"
-          placeholderTextColor="#A99F9A"
-          style={s.searchInput}
-        />
-        {query.length > 0 ? (
-          <Pressable onPress={() => setQuery("")}>
-            <Feather name="x" size={17} color="#7D726D" />
-          </Pressable>
-        ) : null}
-      </View>
-
-      {tab === "Categories" ? (
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 100 }}
-        >
-          <Text style={s.sectionTitle}>Shop by category</Text>
-          <View style={s.categoryGrid}>
-            {CATEGORY_TILES.map((tile) => (
-              <Pressable
-                key={tile.name}
-                style={[s.categoryTile, { backgroundColor: tile.bg }]}
-                onPress={() => setActiveCategory(tile.name)}
-              >
-                <PerfumeBottleArt
-                  bottleColor={tile.bottle}
-                  capColor={tile.cap}
-                  scale={0.72}
-                />
-                <Text style={s.categoryTileText}>{tile.name}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-      ) : tab === "Cart" ? (
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 120 }}
-        >
-          <Text style={s.sectionTitle}>Your cart</Text>
-          {cartItems.length === 0 ? (
-            <View style={s.emptyState}>
-              <Feather name="shopping-bag" size={34} color="#C6BBB5" />
-              <Text style={s.emptyText}>Your cart is empty</Text>
-            </View>
-          ) : (
-            cartItems.map((product) => (
-              <View key={product.id} style={s.cartItem}>
-                <View
-                  style={[s.cartArt, { backgroundColor: product.accentBg }]}
-                >
-                  <PerfumeBottleArt
-                    bottleColor={product.bottleColor}
-                    capColor={product.capColor}
-                    scale={0.55}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.cartName}>{product.name}</Text>
-                  <Text style={s.cartPrice}>{money(product.price)}</Text>
-                </View>
-                <View style={s.qtyRow}>
-                  <Pressable
-                    style={s.qtyBtnSmall}
-                    onPress={() => changeQuantity(product.id, -1)}
-                  >
-                    <Feather name="minus" size={14} color="#1F1917" />
-                  </Pressable>
-                  <Text style={s.qtyTextSmall}>{cart[product.id]}</Text>
-                  <Pressable
-                    style={s.qtyBtnSmall}
-                    onPress={() => changeQuantity(product.id, 1)}
-                  >
-                    <Feather name="plus" size={14} color="#1F1917" />
-                  </Pressable>
-                </View>
-              </View>
-            ))
-          )}
-          {cartItems.length > 0 ? (
-            <View style={s.cartSummary}>
-              <Text style={s.summaryLabel}>Subtotal</Text>
-              <Text style={s.summaryPrice}>{money(subtotal)}</Text>
-            </View>
-          ) : null}
-        </ScrollView>
-      ) : tab === "Account" ? (
-        <View style={s.accountPage}>
-          <View style={s.avatar}>
-            <Feather name="user" size={34} color="#FFF" />
-          </View>
-          <Text style={s.accountName}>Welcome to Cute Things</Text>
-          <Text style={s.accountText}>
-            Sign in to save your wish list and track orders.
-          </Text>
+  const showProductList = () => (
+    <View style={styles.productGrid}>
+      {filteredProducts.map((product) => (
+        <View key={product.id} style={[styles.productCard, { width: cardWidthPercent as any }]}>
           <Pressable
-            style={s.accountButton}
-            onPress={() =>
-              Alert.alert("Sign in", "Account sign-in is coming soon.")
-            }
+            style={[styles.productImage, { backgroundColor: product.accentBg }]}
+            onPress={() => setCategory(product.category)}
           >
-            <Text style={s.accountButtonText}>Sign in</Text>
+            {product.discount ? <View style={styles.discountBadge}><Text style={styles.discountText}>{product.discount}</Text></View> : null}
+            <Pressable style={styles.wishlistButton} onPress={() => toggleWishlist(product.id)}>
+              <Feather
+                name={wishlist[product.id] ? "heart" : "heart"}
+                size={16}
+                color={wishlist[product.id] ? "#C95A48" : "#7D726D"}
+              />
+            </Pressable>
+            <PerfumeBottleArt
+              bottleColor={product.bottleColor}
+              capColor={product.capColor}
+              label={product.name}
+              scale={isWatch ? 0.72 : 0.85}
+            />
+          </Pressable>
+          <View style={styles.productInfo}>
+            <Text numberOfLines={1} style={styles.productName}>{product.name}</Text>
+            <Text numberOfLines={1} style={styles.productSubtitle}>{product.subtitle}</Text>
+            <View style={styles.ratingRow}>
+              <Feather name="star" size={12} color="#C79A38" />
+              <Text style={styles.ratingText}>{product.rating}</Text>
+              <Text style={styles.reviewText}>({product.reviews})</Text>
+            </View>
+            <View style={styles.priceRow}>
+              <Text style={styles.price}>{money(product.price)}</Text>
+              {product.oldPrice ? <Text style={styles.oldPrice}>{money(product.oldPrice)}</Text> : null}
+              <Pressable style={styles.addButton} onPress={() => addToCart(product.id)}>
+                <Feather name="plus" size={16} color="#FFF" />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ))}
+      {filteredProducts.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Feather name="search" size={28} color="#A99B94" />
+          <Text style={styles.emptyText}>No scents found</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, contentMaxWidth ? { maxWidth: contentMaxWidth, alignSelf: "center", width: "100%" } : null]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.header, { paddingHorizontal: horizontalPad }]}>
+          <View>
+            <Text style={styles.brandEyebrow}>CUTE THINGS COLLECTION</Text>
+            <Text style={styles.brandTitle}>CTC Beauty</Text>
+          </View>
+          <Pressable style={styles.headerCart} onPress={() => setTab("Cart")}>
+            <Feather name="shopping-bag" size={20} color="#28211E" />
+            {cartCount > 0 ? (
+              <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount}</Text></View>
+            ) : null}
           </Pressable>
         </View>
-      ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: 100 }}>
-          {tab === "Home" ? (
-            <View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={s.quickRow}
-              >
-                {QUICK_ACTIONS.map((action) => (
-                  <Pressable
-                    key={action.id}
-                    style={s.quickAction}
-                    onPress={() =>
-                      action.targetCat === "OPEN_CATEGORIES"
-                        ? setTab("Categories")
-                        : setActiveCategory(action.targetCat)
-                    }
-                  >
-                    <View style={s.quickIcon}>
-                      <Feather name={action.icon} size={18} color="#D95B26" />
-                    </View>
-                    <Text style={s.quickLabel}>{action.label}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={s.pillsRow}
-              >
-                {FILTER_PILLS.map((pill) => (
-                  <Pressable
-                    key={pill}
-                    style={[
-                      s.filterPill,
-                      category === pill && s.filterPillActive,
-                    ]}
-                    onPress={() => setCategory(pill)}
-                  >
-                    <Text
-                      style={[
-                        s.filterPillText,
-                        category === pill && s.filterPillTextActive,
-                      ]}
-                    >
-                      {pill}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+        {tab === "Home" ? (
+          <>
+            <View style={[styles.searchWrap, { marginHorizontal: horizontalPad }]}>
+              <Feather name="search" size={17} color="#887B74" />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search perfumes, notes or collections"
+                placeholderTextColor="#A69A94"
+                style={styles.searchInput}
+              />
+              {query ? (
+                <Pressable onPress={() => setQuery("")}><Feather name="x" size={16} color="#887B74" /></Pressable>
+              ) : null}
             </View>
-          ) : null}
 
-          <View style={s.productGrid}>
-            {visible.map((product) => (
+            {activeFlyer ? (
               <Pressable
-                key={product.id}
-                style={s.productCard}
-                onPress={() => openProduct(product)}
+                style={[styles.flyer, { backgroundColor: activeFlyer.bgColor, marginHorizontal: horizontalPad }]}
+                onPress={() => openCategory(activeFlyer.targetCategory)}
               >
-                <View
-                  style={[s.productArt, { backgroundColor: product.accentBg }]}
-                >
-                  {product.discount ? (
-                    <View style={s.discountBadge}>
-                      <Text style={s.discountText}>{product.discount}</Text>
-                    </View>
-                  ) : null}
-                  <Pressable
-                    style={s.wishlistBtn}
-                    onPress={() => toggleWishlist(product.id)}
-                  >
-                    <Feather
-                      name="heart"
-                      size={16}
-                      color={wishlist[product.id] ? "#D95B26" : "#1F1917"}
-                    />
-                  </Pressable>
-                  <PerfumeBottleArt
-                    bottleColor={product.bottleColor}
-                    capColor={product.capColor}
-                    scale={0.82}
-                  />
-                </View>
-                <View style={s.productInfo}>
-                  <Text numberOfLines={1} style={s.productName}>
-                    {product.name}
-                  </Text>
-                  <Text numberOfLines={1} style={s.productSubtitle}>
-                    {product.subtitle}
-                  </Text>
-                  <View style={s.productFooter}>
-                    <View>
-                      <Text style={s.productPrice}>{money(product.price)}</Text>
-                      {product.oldPrice ? (
-                        <Text style={s.productOldPrice}>
-                          {money(product.oldPrice)}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Pressable
-                      style={s.cardAdd}
-                      onPress={() => add(product.id)}
-                    >
-                      <Feather name="plus" size={17} color="#FFF" />
-                    </Pressable>
+                <View style={styles.flyerCopy}>
+                  <Text style={[styles.flyerEyebrow, { color: activeFlyer.accentColor }]}>{activeFlyer.eyebrow}</Text>
+                  <Text style={styles.flyerTitle}>{activeFlyer.title}</Text>
+                  <Text style={styles.flyerSubtitle}>{activeFlyer.subtitle}</Text>
+                  <View style={styles.flyerCta}>
+                    <Text style={[styles.flyerCtaText, { color: activeFlyer.accentColor }]}>{activeFlyer.ctaText}</Text>
                   </View>
+                  {activeFlyer.expiresAt ? (
+                    <Text style={styles.flyerCountdown}>{formatRemainingTime(activeFlyer.expiresAt, now)}</Text>
+                  ) : null}
                 </View>
-              </Pressable>
-            ))}
-          </View>
-          {visible.length === 0 ? (
-            <View style={s.emptyState}>
-              <Feather name="search" size={32} color="#C6BBB5" />
-              <Text style={s.emptyText}>No fragrances found</Text>
-            </View>
-          ) : null}
-        </ScrollView>
-      )}
-
-      <View style={s.bottomNav}>
-        {(["Home", "Categories", "Cart", "Wishlist", "Account"] as const).map(
-          (item) => {
-            const icons = {
-              Home: "home",
-              Categories: "grid",
-              Cart: "shopping-bag",
-              Wishlist: "heart",
-              Account: "user",
-            } as const;
-            const active = tab === item;
-            return (
-              <Pressable
-                key={item}
-                style={s.navItem}
-                onPress={() => setTab(item)}
-              >
-                <Feather
-                  name={icons[item]}
-                  size={20}
-                  color={active ? "#D95B26" : "#9A8F89"}
+                <PerfumeBottleArt
+                  bottleColor={activeFlyer.accentColor}
+                  capColor="#2C221E"
+                  label="Le 160"
+                  scale={0.75}
                 />
-                {item === "Cart" && count > 0 ? (
-                  <View style={s.navBadge}>
-                    <Text style={s.navBadgeText}>{count}</Text>
+                {activeFlyers.length > 1 ? (
+                  <View style={styles.flyerDots}>
+                    {activeFlyers.map((flyer, index) => (
+                      <View key={flyer.id} style={[styles.flyerDot, index === activeFlyerIndex && styles.flyerDotActive]} />
+                    ))}
                   </View>
                 ) : null}
-                <Text style={[s.navText, active && s.navTextActive]}>
-                  {item}
-                </Text>
               </Pressable>
-            );
-          },
+            ) : null}
+
+            <View style={[styles.quickActions, { marginHorizontal: horizontalPad }]}>
+              {QUICK_ACTIONS.map((action) => (
+                <Pressable key={action.id} style={styles.quickAction} onPress={() => openCategory(action.targetCat)}>
+                  <View style={styles.quickIcon}><Feather name={action.icon} size={18} color="#654B3C" /></View>
+                  <Text style={styles.quickLabel}>{action.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.pills, { paddingHorizontal: horizontalPad }]}
+            >
+              {FILTER_PILLS.map((pill) => (
+                <Pressable
+                  key={pill}
+                  style={[styles.pill, category === pill && styles.pillActive]}
+                  onPress={() => setCategory(pill)}
+                >
+                  <Text style={[styles.pillText, category === pill && styles.pillTextActive]}>{pill}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={[styles.sectionHeader, { marginHorizontal: horizontalPad }]}>
+              <Text style={styles.sectionTitle}>{category === "All" ? "Featured Scents" : category}</Text>
+              <Text style={styles.sectionCount}>{filteredProducts.length} items</Text>
+            </View>
+            <View style={{ paddingHorizontal: horizontalPad }}>{showProductList()}</View>
+          </>
+        ) : tab === "Categories" ? (
+          <View style={{ paddingHorizontal: horizontalPad }}>
+            <Text style={styles.screenTitle}>Shop by category</Text>
+            <View style={styles.categoryGrid}>
+              {CATEGORY_TILES.map((tile) => (
+                <Pressable
+                  key={tile.name}
+                  style={[styles.categoryTile, { backgroundColor: tile.bg, width: `${100 / numCatCols - 2}%` }]}
+                  onPress={() => openCategory(tile.name)}
+                >
+                  <PerfumeBottleArt bottleColor={tile.bottle} capColor={tile.cap} scale={0.55} />
+                  <Text numberOfLines={1} style={styles.categoryName}>{tile.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : tab === "Cart" ? (
+          <View style={{ paddingHorizontal: horizontalPad }}>
+            <Text style={styles.screenTitle}>Your bag</Text>
+            {Object.entries(cart).filter(([, quantity]) => quantity > 0).map(([productId, quantity]) => {
+              const product = PRODUCTS.find((item) => item.id === productId);
+              if (!product) return null;
+              return (
+                <View key={productId} style={styles.cartRow}>
+                  <View style={[styles.cartThumb, { backgroundColor: product.accentBg }]}> 
+                    <PerfumeBottleArt bottleColor={product.bottleColor} capColor={product.capColor} scale={0.42} />
+                  </View>
+                  <View style={styles.cartDetails}>
+                    <Text style={styles.productName}>{product.name}</Text>
+                    <Text style={styles.price}>{money(product.price * quantity)}</Text>
+                  </View>
+                  <View style={styles.quantityControls}>
+                    <Pressable onPress={() => setCart((current) => ({ ...current, [productId]: Math.max(0, (current[productId] ?? 0) - 1) }))} style={styles.quantityButton}><Feather name="minus" size={14} color="#28211E" /></Pressable>
+                    <Text style={styles.quantityText}>{quantity}</Text>
+                    <Pressable onPress={() => addToCart(productId)} style={styles.quantityButton}><Feather name="plus" size={14} color="#28211E" /></Pressable>
+                  </View>
+                </View>
+              );
+            })}
+            {cartCount === 0 ? <Text style={styles.emptyText}>Your bag is empty</Text> : null}
+          </View>
+        ) : tab === "Wishlist" ? (
+          <View style={{ paddingHorizontal: horizontalPad }}>
+            <Text style={styles.screenTitle}>Wishlist</Text>
+            {showProductList()}
+          </View>
+        ) : (
+          <View style={[styles.accountCard, { marginHorizontal: horizontalPad }]}>
+            <View style={styles.accountAvatar}><Feather name="user" size={28} color="#6D5547" /></View>
+            <Text style={styles.accountName}>Welcome to CTC</Text>
+            <Text style={styles.accountHint}>Sign in to save your favourites and track orders.</Text>
+            <Pressable style={styles.accountButton} onPress={() => Alert.alert("CTC Beauty", "Account sign-in is coming soon.")}>
+              <Text style={styles.accountButtonText}>Sign in</Text>
+            </Pressable>
+          </View>
         )}
+      </ScrollView>
+
+      <View style={[styles.bottomNav, { paddingHorizontal: isWatch ? 4 : 12 }]}>
+        {(["Home", "Categories", "Cart", "Wishlist", "Account"] as const).map((item) => {
+          const icons = { Home: "home", Categories: "grid", Cart: "shopping-bag", Wishlist: "heart", Account: "user" } as const;
+          const isActive = tab === item;
+          return (
+            <Pressable key={item} style={styles.navItem} onPress={() => setTab(item)}>
+              <Feather name={icons[item]} size={isWatch ? 17 : 20} color={isActive ? "#B55C3C" : "#887D76"} />
+              {!isWatch ? <Text style={[styles.navLabel, isActive && styles.navLabelActive]}>{item}</Text> : null}
+              {item === "Cart" && cartCount > 0 ? <View style={styles.navBadge}><Text style={styles.navBadgeText}>{cartCount}</Text></View> : null}
+            </Pressable>
+          );
+        })}
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
-const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#FFFDFC", paddingTop: 38 },
-  header: {
-    height: 68,
-    paddingHorizontal: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  brandEyebrow: {
-    color: "#D95B26",
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  headerTitle: {
-    color: "#1F1917",
-    fontSize: 26,
-    fontWeight: "900",
-    marginTop: 2,
-  },
-  cartHeaderBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#F6F0EC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cartBadge: {
-    position: "absolute",
-    right: -3,
-    top: -3,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: "#D95B26",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  cartBadgeText: { color: "#FFF", fontSize: 10, fontWeight: "900" },
-  searchRow: {
-    height: 46,
-    marginHorizontal: 18,
-    marginBottom: 10,
-    borderRadius: 14,
-    backgroundColor: "#F5F1EE",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 14,
-    gap: 8,
-  },
-  searchInput: { flex: 1, color: "#1F1917", fontSize: 14 },
-  quickRow: { gap: 12, paddingHorizontal: 18, paddingVertical: 8 },
-  quickAction: { width: 68, alignItems: "center" },
-  quickIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#FBF1EB",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 6,
-  },
-  quickLabel: {
-    color: "#584E49",
-    fontSize: 11,
-    lineHeight: 14,
-    textAlign: "center",
-    fontWeight: "700",
-  },
-  pillsRow: { gap: 8, paddingHorizontal: 18, paddingVertical: 10 },
-  filterPill: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    backgroundColor: "#F5F1EE",
-    justifyContent: "center",
-  },
-  filterPillActive: { backgroundColor: "#1F1917" },
-  filterPillText: { color: "#736965", fontSize: 12, fontWeight: "700" },
-  filterPillTextActive: { color: "#FFF" },
-  sectionTitle: {
-    color: "#1F1917",
-    fontSize: 20,
-    fontWeight: "900",
-    marginVertical: 12,
-  },
-  categoryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  categoryTile: {
-    width: "48%",
-    height: 150,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  categoryTileText: {
-    color: "#3B3330",
-    fontSize: 13,
-    fontWeight: "800",
-    marginTop: 6,
-  },
-  productGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    paddingHorizontal: 12,
-    gap: 12,
-  },
-  productCard: {
-    width: "48%",
-    borderRadius: 18,
-    backgroundColor: "#FFF",
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "#F0EBE8",
-    marginBottom: 2,
-  },
-  productArt: { height: 176, alignItems: "center", justifyContent: "center" },
-  discountBadge: {
-    position: "absolute",
-    left: 8,
-    top: 8,
-    backgroundColor: "#D95B26",
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    height: 24,
-    justifyContent: "center",
-  },
-  discountText: { color: "#FFF", fontSize: 10, fontWeight: "900" },
-  wishlistBtn: {
-    position: "absolute",
-    right: 8,
-    top: 8,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "rgba(255,255,255,.9)",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 2,
-  },
-  productInfo: { padding: 11 },
-  productName: { color: "#1F1917", fontSize: 13, fontWeight: "900" },
-  productSubtitle: { color: "#9A8F89", fontSize: 9, marginTop: 3 },
-  productFooter: {
-    marginTop: 9,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  productPrice: { color: "#1F1917", fontSize: 13, fontWeight: "900" },
-  productOldPrice: {
-    color: "#B2A8A3",
-    fontSize: 9,
-    textDecorationLine: "line-through",
-    marginTop: 1,
-  },
-  cardAdd: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#1F1917",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bottomNav: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 82,
-    paddingBottom: 10,
-    backgroundColor: "rgba(255,253,251,.98)",
-    borderTopWidth: 1,
-    borderTopColor: "#EEE7E3",
-    flexDirection: "row",
-    justifyContent: "space-around",
-    alignItems: "center",
-  },
-  navItem: { width: 64, alignItems: "center", gap: 3 },
-  navText: { color: "#9A8F89", fontSize: 10, fontWeight: "700" },
-  navTextActive: { color: "#D95B26" },
-  navBadge: {
-    position: "absolute",
-    right: 10,
-    top: -4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "#D95B26",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 3,
-  },
-  navBadgeText: { color: "#FFF", fontSize: 9, fontWeight: "900" },
-  emptyState: {
-    height: 220,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
-  emptyText: { color: "#9A8F89", fontSize: 14, fontWeight: "700" },
-  cartItem: {
-    height: 96,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFF",
-    borderWidth: 1,
-    borderColor: "#EEE7E3",
-    borderRadius: 16,
-    marginBottom: 10,
-    padding: 8,
-  },
-  cartArt: {
-    width: 76,
-    height: 78,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  cartName: { color: "#1F1917", fontSize: 13, fontWeight: "900" },
-  cartPrice: {
-    color: "#D95B26",
-    fontSize: 12,
-    fontWeight: "800",
-    marginTop: 5,
-  },
-  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  qtyBtnSmall: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "#F2ECE8",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  qtyTextSmall: {
-    width: 18,
-    textAlign: "center",
-    color: "#1F1917",
-    fontSize: 12,
-    fontWeight: "900",
-  },
-  cartSummary: {
-    height: 58,
-    marginTop: 8,
-    borderRadius: 14,
-    backgroundColor: "#1F1917",
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  summaryLabel: { color: "#FFF", fontSize: 13, fontWeight: "700" },
-  summaryPrice: { color: "#FFF", fontSize: 18, fontWeight: "900" },
-  accountPage: {
-    flex: 1,
-    alignItems: "center",
-    paddingTop: 80,
-    paddingHorizontal: 30,
-  },
-  avatar: {
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    backgroundColor: "#D95B26",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 18,
-  },
-  accountName: { color: "#1F1917", fontSize: 20, fontWeight: "900" },
-  accountText: {
-    color: "#9A8F89",
-    fontSize: 13,
-    textAlign: "center",
-    marginTop: 8,
-    lineHeight: 19,
-  },
-  accountButton: {
-    marginTop: 20,
-    height: 48,
-    width: 180,
-    borderRadius: 24,
-    backgroundColor: "#1F1917",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  accountButtonText: { color: "#FFF", fontSize: 14, fontWeight: "900" },
-  detailHero: { height: 280, alignItems: "center", justifyContent: "center" },
-  heroGlowCircle: {
-    position: "absolute",
-    width: 190,
-    height: 190,
-    borderRadius: 95,
-    backgroundColor: "rgba(255,255,255,.55)",
-  },
-  detailTopBar: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    top: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  roundGlassBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "rgba(255,255,255,.88)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  detailBody: { flex: 1, paddingHorizontal: 20 },
-  detailHeadingRow: {
-    marginTop: 20,
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
-  detailCategory: {
-    color: "#D95B26",
-    fontSize: 11,
-    fontWeight: "900",
-    textTransform: "uppercase",
-    letterSpacing: 1,
-  },
-  detailName: {
-    color: "#1F1917",
-    fontSize: 24,
-    fontWeight: "900",
-    marginTop: 5,
-  },
-  detailSubtitle: { color: "#9A8F89", fontSize: 12, marginTop: 5 },
-  detailDiscount: {
-    backgroundColor: "#F7E8DF",
-    borderRadius: 14,
-    height: 28,
-    paddingHorizontal: 9,
-    justifyContent: "center",
-  },
-  detailDiscountText: { color: "#D95B26", fontSize: 11, fontWeight: "900" },
-  ratingRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginTop: 14,
-  },
-  ratingText: { color: "#1F1917", fontSize: 12, fontWeight: "900" },
-  reviewText: { color: "#9A8F89", fontSize: 12 },
-  detailDescription: {
-    color: "#6F6561",
-    fontSize: 13,
-    lineHeight: 20,
-    marginTop: 16,
-  },
-  notesLabel: {
-    color: "#1F1917",
-    fontSize: 14,
-    fontWeight: "900",
-    marginTop: 18,
-    marginBottom: 8,
-  },
-  notesPill: {
-    alignSelf: "flex-start",
-    backgroundColor: "#F5F1EE",
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  notesText: { color: "#756B67", fontSize: 11, fontWeight: "700" },
-  sizeRow: { flexDirection: "row", gap: 8 },
-  sizePill: {
-    height: 38,
-    minWidth: 70,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: "#DDD4D0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sizePillActive: { backgroundColor: "#1F1917", borderColor: "#1F1917" },
-  sizeText: { color: "#716763", fontSize: 12, fontWeight: "800" },
-  sizeTextActive: { color: "#FFF" },
-  detailFooter: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 94,
-    backgroundColor: "#FFFDFC",
-    borderTopWidth: 1,
-    borderTopColor: "#EEE7E3",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    gap: 10,
-  },
-  price: { color: "#1F1917", fontSize: 15, fontWeight: "900", minWidth: 78 },
-  oldPrice: {
-    color: "#B2A8A3",
-    fontSize: 10,
-    textDecorationLine: "line-through",
-    marginTop: 2,
-  },
-  qtyBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#F2ECE8",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  qtyText: {
-    width: 20,
-    textAlign: "center",
-    color: "#1F1917",
-    fontSize: 13,
-    fontWeight: "900",
-  },
-  addButton: {
-    flex: 1,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: "#1F1917",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addButtonText: { color: "#FFF", fontSize: 13, fontWeight: "900" },
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: "#FFFDFC" },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: 94 },
+  header: { height: 70, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  brandEyebrow: { fontSize: 8, letterSpacing: 1.5, color: "#A48673", fontWeight: "700" },
+  brandTitle: { fontSize: 22, color: "#28211E", fontWeight: "800", marginTop: 2 },
+  headerCart: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#F5EEE8", alignItems: "center", justifyContent: "center" },
+  cartBadge: { position: "absolute", right: 2, top: 2, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: "#B55C3C", alignItems: "center", justifyContent: "center", paddingHorizontal: 3 },
+  cartBadgeText: { color: "#FFF", fontSize: 9, fontWeight: "800" },
+  searchWrap: { height: 44, borderRadius: 12, backgroundColor: "#F5F1EE", flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 8 },
+  searchInput: { flex: 1, fontSize: 14, color: "#28211E" },
+  flyer: { height: 178, borderRadius: 16, marginTop: 14, padding: 18, flexDirection: "row", alignItems: "center", overflow: "hidden" },
+  flyerCopy: { flex: 1, paddingRight: 8 },
+  flyerEyebrow: { fontSize: 8, fontWeight: "900", letterSpacing: 1.3 },
+  flyerTitle: { fontSize: 21, lineHeight: 25, fontWeight: "900", color: "#30231C", marginTop: 5, maxWidth: 220 },
+  flyerSubtitle: { fontSize: 11, color: "#71665F", marginTop: 5, maxWidth: 210 },
+  flyerCta: { marginTop: 10 },
+  flyerCtaText: { fontSize: 12, fontWeight: "900" },
+  flyerCountdown: { fontSize: 9, color: "#75665E", marginTop: 5 },
+  flyerDots: { position: "absolute", left: 18, bottom: 8, flexDirection: "row", gap: 4 },
+  flyerDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "rgba(69,51,43,0.25)" },
+  flyerDotActive: { width: 12, backgroundColor: "#B55C3C" },
+  quickActions: { height: 94, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  quickAction: { width: 58, alignItems: "center" },
+  quickIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#F3ECE7", alignItems: "center", justifyContent: "center" },
+  quickLabel: { marginTop: 5, fontSize: 9, lineHeight: 11, textAlign: "center", color: "#514740", fontWeight: "700" },
+  pills: { paddingVertical: 6, gap: 8 },
+  pill: { height: 34, borderRadius: 17, borderWidth: 1, borderColor: "#DED4CD", paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#FFF" },
+  pillActive: { backgroundColor: "#28211E", borderColor: "#28211E" },
+  pillText: { fontSize: 12, color: "#766A63", fontWeight: "700" },
+  pillTextActive: { color: "#FFF" },
+  sectionHeader: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  sectionTitle: { fontSize: 18, color: "#28211E", fontWeight: "800" },
+  sectionCount: { fontSize: 11, color: "#958980" },
+  productGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12 },
+  productCard: { borderRadius: 14, backgroundColor: "#FFF", borderWidth: 1, borderColor: "#EFE7E2", overflow: "hidden" },
+  productImage: { height: 150, alignItems: "center", justifyContent: "center", position: "relative" },
+  discountBadge: { position: "absolute", left: 8, top: 8, zIndex: 2, backgroundColor: "#C95A48", borderRadius: 10, paddingHorizontal: 7, height: 20, alignItems: "center", justifyContent: "center" },
+  discountText: { color: "#FFF", fontSize: 9, fontWeight: "900" },
+  wishlistButton: { position: "absolute", right: 8, top: 8, zIndex: 3, width: 30, height: 30, borderRadius: 15, backgroundColor: "rgba(255,255,255,0.92)", alignItems: "center", justifyContent: "center" },
+  productInfo: { padding: 10 },
+  productName: { fontSize: 13, color: "#302821", fontWeight: "800" },
+  productSubtitle: { fontSize: 9, color: "#91857E", marginTop: 3 },
+  ratingRow: { height: 24, flexDirection: "row", alignItems: "center", gap: 3 },
+  ratingText: { fontSize: 10, color: "#5E554F", fontWeight: "700" },
+  reviewText: { fontSize: 9, color: "#A79D96" },
+  priceRow: { flexDirection: "row", alignItems: "center" },
+  price: { fontSize: 12, color: "#2C2420", fontWeight: "900" },
+  oldPrice: { fontSize: 9, color: "#AAA098", textDecorationLine: "line-through", marginLeft: 5 },
+  addButton: { marginLeft: "auto", width: 30, height: 30, borderRadius: 15, backgroundColor: "#28211E", alignItems: "center", justifyContent: "center" },
+  emptyState: { width: "100%", height: 120, alignItems: "center", justifyContent: "center" },
+  emptyText: { color: "#94887F", textAlign: "center", marginTop: 8 },
+  screenTitle: { fontSize: 21, color: "#28211E", fontWeight: "900", marginVertical: 16 },
+  categoryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  categoryTile: { height: 132, borderRadius: 14, alignItems: "center", justifyContent: "center", marginBottom: 4 },
+  categoryName: { marginTop: 6, fontSize: 11, color: "#51443D", fontWeight: "800" },
+  cartRow: { minHeight: 100, borderRadius: 14, backgroundColor: "#FFF", borderWidth: 1, borderColor: "#EFE7E2", flexDirection: "row", alignItems: "center", padding: 8, marginBottom: 10 },
+  cartThumb: { width: 82, height: 82, borderRadius: 10, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  cartDetails: { flex: 1, marginLeft: 12 },
+  quantityControls: { flexDirection: "row", alignItems: "center", gap: 8 },
+  quantityButton: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F2ECE7", alignItems: "center", justifyContent: "center" },
+  quantityText: { width: 18, textAlign: "center", fontWeight: "800", color: "#302821" },
+  accountCard: { marginTop: 24, borderRadius: 18, backgroundColor: "#F7F1EC", padding: 28, alignItems: "center" },
+  accountAvatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#E6D8CE", alignItems: "center", justifyContent: "center" },
+  accountName: { marginTop: 12, fontSize: 18, fontWeight: "900", color: "#302821" },
+  accountHint: { marginTop: 6, textAlign: "center", color: "#81756E", fontSize: 12 },
+  accountButton: { marginTop: 18, height: 42, borderRadius: 21, backgroundColor: "#28211E", alignItems: "center", justifyContent: "center", paddingHorizontal: 28 },
+  accountButtonText: { color: "#FFF", fontWeight: "800" },
+  bottomNav: { position: "absolute", left: 0, right: 0, bottom: 0, height: 70, borderTopWidth: 1, borderTopColor: "#EEE5DF", backgroundColor: "rgba(255,253,251,0.98)", flexDirection: "row", alignItems: "center", justifyContent: "space-around" },
+  navItem: { height: 58, minWidth: 54, alignItems: "center", justifyContent: "center", position: "relative" },
+  navLabel: { marginTop: 3, fontSize: 9, color: "#887D76", fontWeight: "700" },
+  navLabelActive: { color: "#B55C3C" },
+  navBadge: { position: "absolute", right: 4, top: 4, minWidth: 15, height: 15, borderRadius: 8, backgroundColor: "#B55C3C", alignItems: "center", justifyContent: "center" },
+  navBadgeText: { color: "#FFF", fontSize: 8, fontWeight: "900" },
 });
