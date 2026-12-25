@@ -536,5 +536,12 @@ const styles = StyleSheet.create({
     position: "absolute",
   },
   statusText: { color: "#FFF", fontSize: 9 },
-  fallbackAction: { ...StyleSheet.absoluteFill, zIndex: 1 },
+  fallbackAction: {
+    bottom: 0,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+    zIndex: 1,
+  },
 });
