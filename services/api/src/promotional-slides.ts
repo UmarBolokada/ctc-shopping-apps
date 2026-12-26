@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
-export const MAX_ACTIVE_PROMOTIONAL_SLIDES = 7;
+export const MAX_ACTIVE_PROMOTIONAL_SLIDES = 4;
 
 const optionalText = (max: number) =>
   z.string().trim().max(max).optional().transform((value) => value || null);
@@ -33,6 +33,17 @@ const safeImageUrl = z
     }
   }, "Use an HTTPS image URL or an uploaded promotional slide image.");
 
+const optionalExpiryDate = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .transform((val) => {
+    if (!val) return null;
+    const parsed = new Date(val);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  });
+
 export const slideInput = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(280).default(""),
@@ -40,8 +51,9 @@ export const slideInput = z.object({
   buttonLabel: optionalText(32),
   destinationUrl: safeDestination.optional().nullable(),
   displayOrder: z.number().int().min(0).max(10000).optional(),
-  durationSeconds: z.number().int().min(5).max(120).default(30),
+  durationSeconds: z.number().int().min(5).max(120).default(8),
   active: z.boolean().default(false),
+  expiresAt: optionalExpiryDate,
   productId: optionalText(100),
   categoryId: optionalText(100),
 });
@@ -50,7 +62,7 @@ export const slideUpdateInput = slideInput.partial();
 
 export class SlideLimitError extends Error {
   constructor() {
-    super("A maximum of seven promotional slides may be active.");
+    super("A maximum of four promotional slides may be active.");
     this.name = "SlideLimitError";
   }
 }

@@ -15,6 +15,7 @@ type Slide = {
   displayOrder: number;
   durationSeconds: number;
   active: boolean;
+  expiresAt: string | null;
   productId: string | null;
   categoryId: string | null;
   product?: RelationOption | null;
@@ -29,18 +30,33 @@ type SlideForm = {
   destinationUrl: string;
   durationSeconds: number;
   active: boolean;
+  expiresAt: string;
   productId: string;
   categoryId: string;
 };
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
+
+function toLocalInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function addHoursValue(hours: number): string {
+  return toLocalInputValue(new Date(Date.now() + hours * 3600 * 1000).toISOString());
+}
+
 const emptyForm = (): SlideForm => ({
   title: "",
   description: "",
   buttonLabel: "",
   destinationUrl: "",
-  durationSeconds: 30,
+  durationSeconds: 8,
   active: false,
+  expiresAt: "",
   productId: "",
   categoryId: "",
 });
@@ -134,10 +150,7 @@ export default function PromotionalSlidesPage() {
       if (init.body && !(init.body instanceof FormData)) {
         headers.set("Content-Type", "application/json");
       }
-      const response = await fetch(`${API_URL}${path}`, {
-        ...init,
-        headers,
-      });
+      const response = await fetch(`${API_URL}${path}`, { ...init, headers });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || `Request failed (${response.status}).`);
@@ -153,21 +166,6 @@ export default function PromotionalSlidesPage() {
     [slides],
   );
   const activeCount = slides.filter((slide) => slide.active).length;
-  const formSlide = useMemo<Slide>(
-    () => ({
-      id: editingId || "preview",
-      ...form,
-      imageUrl: previewUrl || slides.find((slide) => slide.id === editingId)?.imageUrl || "",
-      buttonLabel: form.buttonLabel || null,
-      destinationUrl: form.destinationUrl || null,
-      productId: form.productId || null,
-      categoryId: form.categoryId || null,
-      displayOrder: slides.find((slide) => slide.id === editingId)?.displayOrder ?? slides.length,
-      createdAt: "",
-      updatedAt: "",
-    }),
-    [editingId, form, previewUrl, slides],
-  );
 
   const authenticate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -198,6 +196,7 @@ export default function PromotionalSlidesPage() {
       destinationUrl: slide.destinationUrl || "",
       durationSeconds: slide.durationSeconds,
       active: slide.active,
+      expiresAt: toLocalInputValue(slide.expiresAt),
       productId: slide.productId || "",
       categoryId: slide.categoryId || "",
     });
@@ -217,9 +216,8 @@ export default function PromotionalSlidesPage() {
         buttonLabel: form.buttonLabel || null,
         destinationUrl: form.destinationUrl || null,
         durationSeconds: Number(form.durationSeconds),
-        active: imageFile && !slides.find((slide) => slide.id === editingId)?.active
-          ? false
-          : form.active,
+        active: imageFile && !slides.find((slide) => slide.id === editingId)?.active ? false : form.active,
+        expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
         productId: form.productId || null,
         categoryId: form.categoryId || null,
       };
@@ -238,22 +236,20 @@ export default function PromotionalSlidesPage() {
       if (imageFile) {
         const image = new FormData();
         image.append("image", imageFile);
-        saved = await apiRequest<Slide>(
-          `/admin/promotional-slides/${saved.id}/image`,
-          { method: "POST", body: image },
-        );
+        saved = await apiRequest<Slide>(`/admin/promotional-slides/${saved.id}/image`, {
+          method: "POST",
+          body: image,
+        });
       }
       if (form.active && !saved.active) {
-        saved = await apiRequest<Slide>(
-          `/admin/promotional-slides/${saved.id}/status`,
-          { method: "PATCH", body: JSON.stringify({ active: true }) },
-        );
+        saved = await apiRequest<Slide>(`/admin/promotional-slides/${saved.id}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ active: true }),
+        });
       }
       setSlides((current) => {
         const exists = current.some((slide) => slide.id === saved.id);
-        return exists
-          ? current.map((slide) => (slide.id === saved.id ? saved : slide))
-          : [...current, saved];
+        return exists ? current.map((slide) => (slide.id === saved.id ? saved : slide)) : [...current, saved];
       });
       setNotice("Slide saved.");
       setEditingId(saved.id);
@@ -265,6 +261,7 @@ export default function PromotionalSlidesPage() {
         destinationUrl: saved.destinationUrl || "",
         durationSeconds: saved.durationSeconds,
         active: saved.active,
+        expiresAt: toLocalInputValue(saved.expiresAt),
         productId: saved.productId || "",
         categoryId: saved.categoryId || "",
       });
@@ -274,29 +271,8 @@ export default function PromotionalSlidesPage() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const toggleActive = async (slide: Slide) => {
-    setBusy(true);
-    setError("");
-    try {
-      const updated = await apiRequest<Slide>(
-        `/admin/promotional-slides/${slide.id}/status`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ active: !slide.active }),
-        },
-      );
-      setSlides((current) => current.map((item) => item.id === updated.id ? updated : item));
-      setNotice(updated.active ? "Slide published." : "Slide deactivated.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update slide status.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deleteSlide = async (slide: Slide) => {
+  }; 
+    const deleteSlide = async (slide: Slide) => {
     if (!window.confirm(`Delete “${slide.title}”? This cannot be undone.`)) return;
     setBusy(true);
     setError("");
@@ -352,9 +328,9 @@ export default function PromotionalSlidesPage() {
   };
 
   const imageSource = (imageUrl: string) =>
-    /^(https:|blob:|data:)/i.test(imageUrl)
-      ? imageUrl
-      : `${API_URL.replace(/\/api$/, "")}${imageUrl}`;
+    /^(https:|blob:|data:)/i.test(imageUrl) ? imageUrl : `${API_URL.replace(/\/api$/, "")}${imageUrl}`;
+
+  const previewImg = previewUrl || slides.find((slide) => slide.id === editingId)?.imageUrl || "";
 
   if (!token) {
     return (
@@ -364,19 +340,10 @@ export default function PromotionalSlidesPage() {
           <div className={styles.brandMark}>ctc</div>
           <p className={styles.eyebrow}>STORE MANAGEMENT</p>
           <h1>Promotional slides</h1>
-          <p className={styles.helpText}>
-            Enter the administrator token configured on the CTC API to manage homepage promotions.
-          </p>
+          <p className={styles.helpText}>Enter the administrator token configured on the CTC API to manage homepage promotions.</p>
           <label className={styles.field}>
             Administrator token
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={tokenInput}
-              onChange={(event) => setTokenInput(event.target.value)}
-              placeholder="ADMIN_API_TOKEN"
-              required
-            />
+            <input type="password" autoComplete="current-password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="ADMIN_API_TOKEN" required />
           </label>
           {error && <p className={styles.error}>{error}</p>}
           <button className={styles.primaryButton} type="submit">Continue securely</button>
@@ -392,30 +359,12 @@ export default function PromotionalSlidesPage() {
           <Link className={styles.backLink} href="/">← Dashboard</Link>
           <p className={styles.eyebrow}>STORE MANAGEMENT / HOMEPAGE</p>
           <h1>Promotional slides</h1>
-          <p className={styles.helpText}>Create polished homepage campaigns and control exactly what customers see.</p>
+          <p className={styles.helpText}>Create up to 4 active marketing flyers and schedule automatic expiry times.</p>
         </div>
         <div className={styles.headerActions}>
-          <span className={styles.activeCount}>{activeCount} / 7 active</span>
-          <button
-            type="button"
-            className={styles.textButton}
-            onClick={() => {
-              window.sessionStorage.removeItem("ctc-admin-token");
-              setToken("");
-            }}
-          >
-            Sign out
-          </button>
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={() => {
-              resetForm();
-              setNotice("");
-            }}
-          >
-            + New slide
-          </button>
+          <span className={styles.activeCount}>{activeCount} / 4 active</span>
+          <button type="button" className={styles.textButton} onClick={() => { window.sessionStorage.removeItem("ctc-admin-token"); setToken(""); }}>Sign out</button>
+          <button type="button" className={styles.secondaryButton} onClick={() => { resetForm(); setNotice(""); }}>+ New slide</button>
         </div>
       </header>
 
@@ -440,38 +389,41 @@ export default function PromotionalSlidesPage() {
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon}>✦</span>
               <h3>Start with a lovely first impression.</h3>
-              <p>Add a slide, upload its artwork, preview it, then publish when it is ready.</p>
+              <p>Add a slide, upload its artwork, set an optional expiry time, then publish.</p>
             </div>
           )}
           <div className={styles.slideList}>
-            {orderedSlides.map((slide, index) => (
-              <article
-                className={`${styles.slideRow} ${editingId === slide.id ? styles.selected : ""}`}
-                key={slide.id}
-              >
-                <span className={styles.orderNumber}>{String(index + 1).padStart(2, "0")}</span>
-                <div className={styles.thumbnail}>
-                  {slide.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={imageSource(slide.imageUrl)} alt="" />
-                  ) : <span>CTC</span>}
-                </div>
-                <div className={styles.slideInfo}>
-                  <strong>{slide.title}</strong>
-                  <small>{slide.durationSeconds}s · {slide.product?.name || slide.category?.name || "Collection"}</small>
-                  <span className={slide.active ? styles.published : styles.draft}>
-                    {slide.active ? "Published" : "Draft"}
-                  </span>
-                </div>
-                <div className={styles.rowActions}>
-                  <button type="button" disabled={busy || index === 0} onClick={() => void reorder(slide, -1)} aria-label={`Move ${slide.title} up`}>↑</button>
-                  <button type="button" disabled={busy || index === orderedSlides.length - 1} onClick={() => void reorder(slide, 1)} aria-label={`Move ${slide.title} down`}>↓</button>
-                  <button type="button" disabled={busy} onClick={() => editSlide(slide)}>Edit</button>
-                </div>
-              </article>
-            ))}
+            {orderedSlides.map((slide, index) => {
+              const expired = slide.expiresAt ? new Date(slide.expiresAt).getTime() <= Date.now() : false;
+              return (
+                <article className={`${styles.slideRow} ${editingId === slide.id ? styles.selected : ""}`} key={slide.id}>
+                  <span className={styles.orderNumber}>{String(index + 1).padStart(2, "0")}</span>
+                  <div className={styles.thumbnail}>
+                    {slide.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={imageSource(slide.imageUrl)} alt="" />
+                    ) : <span>CTC</span>}
+                  </div>
+                  <div className={styles.slideInfo}>
+                    <strong>{slide.title}</strong>
+                    <small>
+                      {slide.durationSeconds}s · {slide.product?.name || slide.category?.name || "Collection"}
+                      {slide.expiresAt ? ` · ${expired ? "Expired" : `Ends ${new Date(slide.expiresAt).toLocaleString()}`}` : ""}
+                    </small>
+                    <span className={slide.active && !expired ? styles.published : styles.draft}>
+                      {expired ? "Expired" : slide.active ? "Published" : "Draft"}
+                    </span>
+                  </div>
+                  <div className={styles.rowActions}>
+                    <button type="button" disabled={busy || index === 0} onClick={() => void reorder(slide, -1)}>↑</button>
+                    <button type="button" disabled={busy || index === orderedSlides.length - 1} onClick={() => void reorder(slide, 1)}>↓</button>
+                    <button type="button" disabled={busy} onClick={() => editSlide(slide)}>Edit</button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
-          <p className={styles.listHint}>Slides rotate in this order. Only published slides appear in the storefront.</p>
+          <p className={styles.listHint}>Up to 4 published slides rotate automatically on mobile and web.</p>
         </section>
 
         <section className={styles.editorPanel}>
@@ -486,65 +438,72 @@ export default function PromotionalSlidesPage() {
           <form onSubmit={saveSlide}>
             <label className={styles.field}>
               Headline
-              <input maxLength={120} required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="Discover your signature scent" />
+              <input maxLength={120} required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Discover your signature scent" />
             </label>
             <label className={styles.field}>
               Description
-              <textarea maxLength={280} rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="A short, thoughtful invitation for your customers." />
+              <textarea maxLength={280} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="A short, thoughtful invitation for your customers." />
             </label>
-
             <label className={styles.field}>
               Promotional image
               <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseImage} />
-              <small>JPEG, PNG or WebP. Max 8 MB; the API optimizes to responsive WebP.</small>
+              <small>JPEG, PNG or WebP. Max 8 MB; optimized automatically.</small>
             </label>
-            {(previewUrl || slides.find((slide) => slide.id === editingId)?.imageUrl) && (
+            {previewImg && (
               <div className={styles.currentImage}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={previewUrl || imageSource(slides.find((slide) => slide.id === editingId)!.imageUrl)}
-                  alt="Selected promotional artwork preview"
-                />
+                <img src={imageSource(previewImg)} alt="Selected promotional artwork preview" />
                 <span>{imageFile ? "New image selected" : "Current published artwork"}</span>
               </div>
             )}
-
             <div className={styles.fieldGrid}>
               <label className={styles.field}>
                 Button label
-                <input maxLength={32} value={form.buttonLabel} onChange={(event) => setForm({ ...form, buttonLabel: event.target.value })} placeholder="Explore fragrance" />
+                <input maxLength={32} value={form.buttonLabel} onChange={(e) => setForm({ ...form, buttonLabel: e.target.value })} placeholder="Shop Now" />
               </label>
               <label className={styles.field}>
                 Destination URL
-                <input maxLength={2048} value={form.destinationUrl} onChange={(event) => setForm({ ...form, destinationUrl: event.target.value })} placeholder="/shop or https://…" />
+                <input maxLength={2048} value={form.destinationUrl} onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })} placeholder="/shop or https://…" />
               </label>
             </div>
-
             <div className={styles.fieldGrid}>
               <label className={styles.field}>
-                Display duration (seconds)
-                <input type="number" min={5} max={120} step={1} required value={form.durationSeconds} onChange={(event) => setForm({ ...form, durationSeconds: Number(event.target.value) })} />
-                <small>5–120 seconds. Default: 30 seconds.</small>
+                Auto-expire date & time (optional)
+                <input type="datetime-local" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                  <button type="button" className={styles.textButton} onClick={() => setForm({ ...form, expiresAt: addHoursValue(24) })}>+24h</button> 
+                  <button type="button" className={styles.textButton} onClick={() => setForm({ ...form, expiresAt: addHoursValue(72) })}>+3 Days</button>
+                  <button type="button" className={styles.textButton} onClick={() => setForm({ ...form, expiresAt: addHoursValue(168) })}>+7 Days</button>
+                  {form.expiresAt && (
+                    <button type="button" className={styles.textButton} onClick={() => setForm({ ...form, expiresAt: "" })}>Clear</button>
+                  )}
+                </div>
               </label>
               <label className={styles.field}>
+                Slide interval (seconds)
+                <input type="number" min={5} max={120} step={1} required value={form.durationSeconds} onChange={(e) => setForm({ ...form, durationSeconds: Number(e.target.value) })} />
+                <small>Mobile app slides every 8 seconds.</small>
+              </label>
+            </div>
+            <div className={styles.fieldGrid}>
+              <label className={styles.field}>
                 Linked product
-                <select value={form.productId} onChange={(event) => setForm({ ...form, productId: event.target.value })}>
+                <select value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
                   <option value="">No product</option>
-                  {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              <label className={styles.field}>
+                Linked category
+                <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
+                  <option value="">No category</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
             </div>
-            <label className={styles.field}>
-              Linked category
-              <select value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}>
-                <option value="">No category</option>
-                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </select>
-            </label>
-
             <label className={styles.publishToggle}>
-              <input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} />
-              <span><strong>Publish this slide</strong><small>Active slides are visible in the customer carousel.</small></span>
+              <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
+              <span><strong>Publish this slide</strong><small>Up to 4 active slides appear in the customer carousel.</small></span>
             </label>
             <div className={styles.formActions}>
               <button type="button" className={styles.secondaryButton} onClick={() => setPreviewOpen(true)}>Preview slide</button>
@@ -566,13 +525,13 @@ export default function PromotionalSlidesPage() {
 
       {previewOpen && (
         <div className={styles.modalBackdrop} role="presentation" onClick={() => setPreviewOpen(false)}>
-          <section className={styles.previewModal} role="dialog" aria-modal="true" aria-labelledby="preview-title" onClick={(event) => event.stopPropagation()}>
+          <section className={styles.previewModal} role="dialog" aria-modal="true" aria-labelledby="preview-title" onClick={(e) => e.stopPropagation()}>
             <div className={styles.previewHeading}>
               <div><p className={styles.eyebrow}>STOREFRONT PREVIEW</p><h2 id="preview-title">{form.title || "Your promotion"}</h2></div>
               <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close preview">×</button>
             </div>
-            <div className={styles.previewArtwork} style={formSlide.imageUrl ? { backgroundImage: `linear-gradient(90deg,rgba(42,27,26,.76),rgba(42,27,26,.12)),url("${imageSource(formSlide.imageUrl)}")` } : undefined}>
-              {!formSlide.imageUrl && <div className={styles.previewBottle}>CTC</div>}
+            <div className={styles.previewArtwork} style={previewImg ? { backgroundImage: `linear-gradient(90deg,rgba(42,27,26,.76),rgba(42,27,26,.12)),url("${imageSource(previewImg)}")` } : undefined}>
+              {!previewImg && <div className={styles.previewBottle}>CTC</div>}
               <div className={styles.previewCopy}>
                 <span>CUTE THINGS COLLECTION</span>
                 <strong>{form.title || "Discover your signature scent"}</strong>
@@ -580,7 +539,9 @@ export default function PromotionalSlidesPage() {
                 {form.buttonLabel && <b>{form.buttonLabel} ↗</b>}
               </div>
             </div>
-            <p className={styles.previewDuration}>Slide duration: {form.durationSeconds || 30} seconds</p>
+            <p className={styles.previewDuration}>
+              Slide duration: {form.durationSeconds || 8}s{form.expiresAt ? ` · Expires ${new Date(form.expiresAt).toLocaleString()}` : ""}
+            </p>
           </section>
         </div>
       )}
